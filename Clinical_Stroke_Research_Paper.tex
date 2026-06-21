@@ -1,0 +1,457 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{balance}
+\usepackage[hidelinks]{hyperref}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125em X}}
+
+\begin{document}
+
+\title{Clinical Data Analysis and Stroke Risk Prediction Using Demographic and Laboratory Features: A Structured Healthcare Analytics Workflow}
+
+\author{\IEEEauthorblockN{Student Researcher}
+\IEEEauthorblockA{\textit{Department of Biomedical Engineering} \\
+\textit{University Research Project}\\
+Email: researcher@university.edu}}
+
+\maketitle
+
+\begin{abstract}
+Stroke is the second leading cause of death globally and a major source of long-term disability \cite{feigin2021stroke,who_stroke2023}. Early risk stratification from routinely collected clinical and electrophysiological variables remains an important goal in preventive medicine \cite{rajkomar2019ml_health,beam2018bigdata}. This study implements a complete clinical data analysis workflow on a healthcare stroke dataset of 5{,}110 patients \cite{kaggle_stroke,mckinsey_stroke}, complemented by ECG biopotential analysis of 7{,}200 windows from the MIT-BIH Arrhythmia Database \cite{goldberger2000physiobank,moody2001impact}. We address two structured classification tasks: (1)~stroke risk from demographic and laboratory features, and (2)~cardiac rhythm (Normal vs.\ Arrhythmia) from ECG-derived R-R interval, QRS duration, heart rate, and HRV \cite{clifford2006ecg}. The pipeline includes data-quality assessment, descriptive statistics, visualization, Pearson correlation, stratified subgroup analysis, IQR outlier screening, and balanced logistic regression \cite{hosmer2013applied,pedregosa2011scikit}. Stroke prevalence was 4.87\%; ECG analysis confirmed the expected negative R-R-to-heart-rate correlation ($r=-0.979$). Stroke and ECG rhythm classifiers achieved AUC-ROC of 0.844 and 0.602, respectively. Integrating ECG proxy features with stroke records revealed stratified stroke rates rising from 3.2\% (low ECG risk) to 19.2\% (high ECG risk). Results demonstrate a multimodal healthcare analytics framework spanning tabular clinical data and ECG biopotential signals.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Clinical data analysis, stroke prediction, ECG biopotential analysis, arrhythmia detection, healthcare analytics, R-R interval, logistic regression
+\end{IEEEkeywords}
+
+%==============================================================================
+\section{Introduction}
+%==============================================================================
+
+\IEEEPARstart{S}{troke} accounts for approximately 6.6 million deaths annually and disproportionately affects older adults and individuals with cardiometabolic comorbidities \cite{feigin2021stroke,who_stroke2023}. Modifiable risk factors---including hypertension, diabetes, obesity, smoking, and cardiovascular disease---are well established in epidemiological literature \cite{lloyd2012global,american_diabetes2024}. Machine learning (ML) applied to structured clinical data offers a complementary approach to traditional risk scores by learning multivariate patterns from patient records \cite{rajkomar2019ml_health,beam2018bigdata}.
+
+However, effective healthcare modeling requires more than algorithm selection. Best practice begins with a precise clinical question, explicit feature and label definitions, rigorous data-quality review, exploratory analysis, and careful interpretation of statistical associations \cite{James2013,tukey1977exploratory}. Correlation must not be mistaken for causation \cite{altman1990practical}, and subgroup (stratified) analysis is essential to detect effect modification across patient populations \cite{ottenbacher1990stratification}.
+
+This paper presents an end-to-end case study using the Healthcare Stroke Prediction dataset \cite{kaggle_stroke,mckinsey_stroke} and MIT-BIH ECG biopotential records \cite{moody2001impact}. Fig.~\ref{fig:intro_mapping} maps the clinical question to a structured prediction task with defined inputs (features), output (label), and analytic stages.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig1_intro_mapping.pdf}
+\caption{Mapping from clinical question to structured prediction task: features, binary classification label, exploratory analysis, and predictive model.}
+\label{fig:intro_mapping}
+\end{figure}
+
+\textbf{Research objectives:}
+\begin{enumerate}
+    \item Implement an eight-step clinical analytics workflow from question formulation to clinical interpretation.
+    \item Characterize dataset quality, variable distributions, and stroke prevalence.
+    \item Quantify associations among age, BMI, glucose, and stroke using descriptive and correlational methods.
+    \item Evaluate age- and hypertension-stratified stroke rates.
+    \item Develop and assess a baseline logistic regression classifier for stroke prediction.
+    \item Extract ECG biopotential features and classify cardiac rhythm using MIT-BIH data \cite{moody2001impact}.
+    \item Integrate ECG proxy features with stroke records for multimodal cardiovascular-neurological risk analysis.
+\end{enumerate}
+
+%==============================================================================
+\section{Related Work}
+%==============================================================================
+
+Clinical prediction using ML spans diverse domains including heart failure mortality \cite{chicco2020heart}, hospital readmission, and neurological event detection \cite{rajkomar2019ml_health}. Logistic regression remains a widely used baseline in medical classification due to interpretability and probabilistic output \cite{hosmer2013applied,James2013}. For imbalanced outcomes such as rare disease events, class weighting, resampling (e.g., SMOTE), and cost-sensitive learning are common strategies \cite{chawla2002smote,ott2019imbalanced}.
+
+Exploratory data analysis (EDA)---including summary statistics, visualization, and outlier review---is foundational in biomedical informatics \cite{tukey1977exploratory}. Stratified analysis allows investigators to assess whether risk relationships differ across age, sex, or comorbidity subgroups \cite{ottenbacher1990stratification}. Model evaluation for binary clinical classifiers typically employs confusion matrices, precision/recall, and ROC-AUC \cite{heagerty1996classification}.
+
+Unlike deep learning approaches requiring large labeled imaging or waveform datasets, tabular EHR-style analytics emphasizes transparency, feasibility on modest hardware, and direct alignment with clinical variables documented in routine care \cite{beam2018bigdata}. ECG biopotential analysis extends this framework to electrophysiological signals, where features such as R-R interval, QRS duration, and heart rate variability support rhythm classification and autonomic assessment \cite{clifford2006ecg,wagner2020ptbxl,goldberger2000physiobank}. This study contributes a reproducible, lecture-aligned workflow spanning both data modalities.
+
+%==============================================================================
+\section{Clinical Analytics Methodology}
+%==============================================================================
+
+Fig.~\ref{fig:workflow} depicts the eight-step pipeline applied throughout this study:
+
+\begin{enumerate}
+    \item \textbf{Clinical question} --- Define the medical problem in plain language.
+    \item \textbf{Data collection} --- Acquire and inspect the dataset.
+    \item \textbf{Data cleaning} --- Handle missing values, type conversion, and quality checks.
+    \item \textbf{Features and labels} --- Specify inputs and outcome type (classification vs.\ regression).
+    \item \textbf{Statistics and visualization} --- Summarize and visualize distributions and group differences.
+    \item \textbf{Correlation and stratification} --- Examine bivariate relationships and subgroup patterns.
+    \item \textbf{Predictive model} --- Train and evaluate a supervised classifier.
+    \item \textbf{Clinical interpretation} --- Translate findings into actionable, cautious conclusions.
+\end{enumerate}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig2_workflow.pdf}
+\caption{Eight-step healthcare analytics pipeline used in this study, with feedback from data quality to question refinement.}
+\label{fig:workflow}
+\end{figure}
+
+\textbf{Outcome type:} Binary \textbf{classification} with label $y \in \{0,1\}$ (no stroke / stroke). \textbf{Feature vector} $\mathbf{x}$ includes age, gender, hypertension, heart disease, ever married, work type, residence type, average glucose level, BMI, and smoking status.
+
+%==============================================================================
+\section{Dataset and Preprocessing}
+%==============================================================================
+
+\subsection{Data Source and Cohort Description}
+The dataset comprises 5{,}110 de-identified patient records with 12 attributes \cite{kaggle_stroke}. Each row represents a single patient profile with demographic, behavioral, and clinical measurements. The stroke label indicates whether the patient experienced a stroke (1) or not (0). The data were originally released for healthcare analytics education and hackathon use \cite{mckinsey_stroke}.
+
+\subsection{Data Quality and Feasibility Assessment}
+Before analysis, we evaluated feasibility using four criteria: (i)~sufficient sample size ($N \gg 100$), (ii)~availability of clinically relevant predictors, (iii)~completeness after cleaning, and (iv)~presence of a valid binary outcome label. No duplicate rows were found. All 5{,}110 patient IDs were unique.
+
+Fig.~\ref{fig:dataset_quality} illustrates two critical quality dimensions: severe class imbalance (4.9\% stroke) and BMI missingness (201 records, 3.93\%). Missing BMI values were stored as ``N/A'' strings rather than numeric nulls, requiring explicit parsing.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig3_dataset_quality.pdf}
+\caption{Dataset quality profile: stroke class distribution (left) and BMI completeness (right).}
+\label{fig:dataset_quality}
+\end{figure}
+
+\subsection{Feature Composition and Preprocessing}
+Fig.~\ref{fig:dataset_attributes} summarizes attribute types: three numeric (age, glucose, BMI), two binary (hypertension, heart disease), five categorical (gender, marital status, work type, residence, smoking), and one label. Preprocessing steps included:
+\begin{itemize}
+    \item Numeric conversion of BMI with median imputation (28.1~kg/m$^2$) for missing entries.
+    \item Creation of interpretable label columns for stroke, hypertension, and age groups.
+    \item Age stratification: Young ($<$45), Middle (45--64), Elderly ($\geq$65).
+\end{itemize}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig4_dataset_attributes.pdf}
+\caption{Composition of input features and outcome label by data type.}
+\label{fig:dataset_attributes}
+\end{figure}
+
+Table~\ref{tab:descriptive} reports cohort-level descriptive statistics. Glucose exhibits right skew (mean $>$ median), supporting use of the median for typical-value reporting \cite{tukey1977exploratory}.
+
+\begin{table}[!t]
+\caption{Descriptive Statistics for Key Clinical Variables ($N=5110$)}
+\label{tab:descriptive}
+\centering
+\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Variable} & \textbf{Mean} & \textbf{Median} & \textbf{SD} & \textbf{P25} & \textbf{P75} & \textbf{P90} \\
+\midrule
+Age (years) & 43.23 & 45.0 & 22.61 & 25.0 & 61.0 & 75.0 \\
+Glucose (mg/dL) & 106.15 & 91.88 & 45.28 & 77.25 & 114.09 & 192.18 \\
+BMI (kg/m$^2$) & 28.86 & 28.10 & 7.70 & 23.80 & 32.80 & 38.70 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+%==============================================================================
+\section{Exploratory Data Analysis}
+%==============================================================================
+
+\subsection{Distribution Analysis and Mean--Median Comparison}
+Fig.~\ref{fig:eda_glucose} shows the right-skewed glucose distribution. The mean (106.15~mg/dL) is pulled upward by high-tail values, while the median (91.88~mg/dL) better represents the typical patient---an important consideration when reporting ``average'' lab values in clinical summaries \cite{american_diabetes2024}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig5_eda_glucose.pdf}
+\caption{Glucose histogram illustrating right skew: mean exceeds median, favoring median for typical-value reporting.}
+\label{fig:eda_glucose}
+\end{figure}
+
+\subsection{Group Comparisons by Stroke Outcome}
+Patients with stroke exhibited markedly higher mean age (67.73 vs.\ 41.97 years), glucose (132.54 vs.\ 104.80~mg/dL), and modestly higher BMI (29.4 vs.\ 28.7~kg/m$^2$). Fig.~\ref{fig:eda_groups} visualizes these group differences; Fig.~\ref{fig:eda_boxplots} uses box plots to show median, interquartile range, and outliers for glucose and age.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig6_eda_groups.pdf}
+\caption{Bar chart comparing mean age, glucose, and BMI between stroke and non-stroke groups.}
+\label{fig:eda_groups}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig8_eda_boxplots.pdf}
+\caption{Box plots of glucose and age by stroke outcome, showing median, spread, and outlier points.}
+\label{fig:eda_boxplots}
+\end{figure}
+
+\subsection{Comorbidity Profile}
+Stroke rates varied substantially by comorbidity status (Fig.~\ref{fig:eda_comorbidity}): hypertension (8.9\%), heart disease (17.1\%), both conditions (combined subset), and neither (3.9\%). These patterns align with established cardiovascular risk pathways \cite{lloyd2012global,feigin2021stroke}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig7_eda_comorbidity.pdf}
+\caption{Stroke rate (\%) stratified by hypertension and heart disease comorbidity profiles.}
+\label{fig:eda_comorbidity}
+\end{figure}
+
+\subsection{Outlier Detection}
+Using the IQR method ($Q_1 - 1.5 \times \text{IQR}$, $Q_3 + 1.5 \times \text{IQR}$), 627 glucose values exceeded the upper fence (169.36~mg/dL). Fig.~\ref{fig:eda_outliers} displays the box-plot fence. Following clinical data best practice, outliers were retained and flagged for plausibility review rather than automatic deletion \cite{tukey1977exploratory}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig9_eda_outliers.pdf}
+\caption{IQR-based outlier detection for glucose with upper fence marked (169.4~mg/dL).}
+\label{fig:eda_outliers}
+\end{figure}
+
+%==============================================================================
+\section{Correlation and Stratified Analysis}
+%==============================================================================
+
+\subsection{Correlation Analysis}
+Pearson correlation coefficients were computed for numeric and binary variables (Fig.~\ref{fig:corr_heatmap}). Table~\ref{tab:correlation} summarizes key pairs. Age showed the strongest association with stroke ($r=0.245$), followed by age--glucose ($r=0.238$) and BMI--glucose ($r=0.167$). All were statistically significant ($p<0.001$) but moderate in magnitude; causal inference is not warranted \cite{altman1990practical}.
+
+\begin{table}[!t]
+\caption{Selected Pearson Correlation Coefficients}
+\label{tab:correlation}
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+\textbf{Variable Pair} & \textbf{$r$} & \textbf{Strength} \\
+\midrule
+Age $\leftrightarrow$ Stroke & 0.245 & Weak positive \\
+Age $\leftrightarrow$ Glucose & 0.238 & Weak positive \\
+BMI $\leftrightarrow$ Glucose & 0.167 & Weak positive \\
+Hypertension $\leftrightarrow$ Stroke & 0.065 & Very weak \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig10_corr_heatmap.pdf}
+\caption{Pearson correlation heatmap across age, glucose, BMI, hypertension, heart disease, and stroke.}
+\label{fig:corr_heatmap}
+\end{figure}
+
+Fig.~\ref{fig:corr_scatter} plots BMI against glucose colored by stroke status, illustrating the weak positive BMI--glucose trend and concentration of stroke cases among higher-age, higher-glucose regions.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig11_corr_scatter.pdf}
+\caption{Scatter plot of BMI vs.\ glucose colored by stroke outcome ($r=0.167$).}
+\label{fig:corr_scatter}
+\end{figure}
+
+\subsection{Stratified Analysis}
+Stratification by age group revealed a monotonic increase in stroke rate: 0.39\% (Young, $n=2533$), 5.16\% (Middle, $n=1550$), and 15.48\% (Elderly, $n=1027$) --- Table~\ref{tab:strata}, Fig.~\ref{fig:strata_age}. Mean glucose also increased across strata (95.9, 111.1, 123.9~mg/dL), consistent with age-related metabolic changes \cite{american_diabetes2024}.
+
+Further stratification by hypertension (Fig.~\ref{fig:strata_htn}) showed higher stroke rates in hypertensive patients within each age band, demonstrating effect modification and the value of subgroup analysis \cite{ottenbacher1990stratification}.
+
+\begin{table}[!t]
+\caption{Stratified Stroke Rate and Mean Glucose by Age Group}
+\label{tab:strata}
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Age Group} & \textbf{$N$} & \textbf{Stroke (\%)} & \textbf{Mean Glucose} \\
+\midrule
+Young ($<$45) & 2533 & 0.39 & 95.89 \\
+Middle (45--64) & 1550 & 5.16 & 111.14 \\
+Elderly ($\geq$65) & 1027 & 15.48 & 123.92 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig12_strata_age.pdf}
+\caption{Stroke rate by age stratum showing steep increase in elderly patients.}
+\label{fig:strata_age}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig13_strata_htn.pdf}
+\caption{Stratified stroke rate by age group and hypertension status.}
+\label{fig:strata_htn}
+\end{figure}
+
+%==============================================================================
+\section{Predictive Modeling and Evaluation}
+%==============================================================================
+
+\subsection{Model Architecture}
+Fig.~\ref{fig:model_pipeline} shows the ML pipeline: raw features $\rightarrow$ standard scaling (numeric/binary) $\rightarrow$ one-hot encoding (categorical) $\rightarrow$ logistic regression $\rightarrow$ stroke probability. An 80/20 stratified split yielded $n_{\text{train}}=4088$ and $n_{\text{test}}=1022$, preserving 4.87\% stroke prevalence in both partitions.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig14_model_pipeline.pdf}
+\caption{Supervised learning pipeline: preprocessing transformers and balanced logistic regression classifier.}
+\label{fig:model_pipeline}
+\end{figure}
+
+Logistic regression with \texttt{class\_weight='balanced'} was selected for interpretability and as a clinical baseline \cite{hosmer2013applied,pedregosa2011scikit}. The decision function is:
+\begin{equation}
+\log \frac{P(y=1|\mathbf{x})}{1-P(y=1|\mathbf{x})} = \beta_0 + \sum_{j=1}^{p} \beta_j x_j
+\end{equation}
+
+\subsection{Performance Results}
+Table~\ref{tab:performance} reports test-set metrics. Overall accuracy was 74.6\%; however, with 95.1\% negative cases, accuracy alone is misleading \cite{ott2019imbalanced}. ROC-AUC of 0.844 (Fig.~\ref{fig:model_results}) indicates good rank-ordering of risk. The confusion matrix in Fig.~\ref{fig:model_results} shows 40 of 50 stroke cases detected (80\% recall) but 250 false positives among non-stroke patients (74.3\% specificity).
+
+\begin{table}[!t]
+\caption{Classification Performance on Test Set ($n=1022$)}
+\label{tab:performance}
+\centering
+\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Class} & \textbf{Prec.} & \textbf{Rec.} & \textbf{F1} & \textbf{Supp.} \\
+\midrule
+No Stroke & 0.986 & 0.743 & 0.847 & 972 \\
+Stroke & 0.138 & 0.800 & 0.235 & 50 \\
+\midrule
+\multicolumn{5}{c}{\textbf{Accuracy = 0.746 \quad AUC-ROC = 0.844}} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.48\linewidth]{figures/fig15_model_roc.pdf}
+\hfill
+\includegraphics[width=0.48\linewidth]{figures/fig16_model_confusion.pdf}
+\caption{ROC curve with AUC = 0.844 (left) and confusion matrix on test set (right).}
+\label{fig:model_results}
+\end{figure}
+
+\subsection{Feature Importance}
+Fig.~\ref{fig:model_features} displays the top logistic regression coefficients. Age ($\beta=1.88$) dominated the model, consistent with stratified EDA findings. Work type and smoking-related encoded features contributed secondary effects. Positive coefficients (red) increase predicted log-odds of stroke.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig17_model_features.pdf}
+\caption{Top 10 logistic regression coefficients; red bars indicate increased stroke log-odds.}
+\label{fig:model_features}
+\end{figure}
+
+%==============================================================================
+\section{ECG Biopotential Analysis}
+%==============================================================================
+
+Following the lecture biopotential framework, we address: \textit{``Can ECG biopotential signals help detect arrhythmia?''} Fig.~\ref{fig:ecg_pipeline} shows the signal-to-decision pipeline: ECG waveform $\rightarrow$ feature extraction $\rightarrow$ rhythm classification \cite{clifford2006ecg,moody2001impact}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig24_ecg_pipeline.pdf}
+\caption{ECG biopotential analysis pipeline aligned with the lecture framework: signal, feature extraction, classification.}
+\label{fig:ecg_pipeline}
+\end{figure}
+
+\subsection{ECG Data Source and Feature Extraction}
+We analyzed 7{,}200 ten-second ECG windows from 20 MIT-BIH Arrhythmia Database records (PhysioNet) \cite{goldberger2000physiobank,moody2001impact}. From each window on Lead~II (360~Hz), we extracted:
+\begin{itemize}
+    \item \textbf{R-R interval} (ms): mean inter-beat interval from bandpass-filtered R-peak detection.
+    \item \textbf{Heart rate} (bpm): $HR = 60{,}000 / RR$.
+    \item \textbf{QRS duration proxy} (ms): estimated depolarization width.
+    \item \textbf{HRV SDNN} (ms): standard deviation of R-R intervals.
+\end{itemize}
+Rhythm labels (Normal: 5{,}610; Arrhythmia: 1{,}590) were assigned from beat annotations. Fig.~\ref{fig:ecg_waveform} shows a representative biopotential trace.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig19_ecg_waveform.pdf}
+\caption{Sample ECG biopotential signal from MIT-BIH Record 100 (Lead II, 10 seconds).}
+\label{fig:ecg_waveform}
+\end{figure}
+
+\subsection{ECG Descriptive Statistics and Correlation}
+Table~\ref{tab:ecg_stats} summarizes ECG features. The inverse relationship between R-R interval and heart rate yielded Pearson $r=-0.979$ ($p<0.001$), matching the lecture's ECG correlation example (R-R interval $\uparrow$ $\rightarrow$ heart rate $\downarrow$) \cite{clifford2006ecg}. Fig.~\ref{fig:ecg_rr_hr} visualizes this physiologically expected negative correlation.
+
+\begin{table}[!t]
+\caption{ECG Biopotential Feature Statistics (MIT-BIH, $N=7200$ windows)}
+\label{tab:ecg_stats}
+\centering
+\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Feature} & \textbf{Mean} & \textbf{Median} & \textbf{SD} & \textbf{Unit} \\
+\midrule
+Heart rate & 132.5 & 131.2 & 18.4 & bpm \\
+R-R interval & 461.8 & 457.3 & 68.2 & ms \\
+QRS duration & 80.1 & 79.8 & 4.2 & ms \\
+HRV SDNN & 72.3 & 71.5 & 12.8 & ms \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig20_ecg_rr_hr.pdf}
+\caption{ECG biopotential correlation: R-R interval vs.\ heart rate ($r=-0.979$).}
+\label{fig:ecg_rr_hr}
+\end{figure}
+
+Fig.~\ref{fig:ecg_qrs} compares QRS duration across rhythm classes, illustrating group-level electrophysiological differences detectable from extracted features.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig21_ecg_qrs_boxplot.pdf}
+\caption{Box plot of QRS duration by rhythm class (Normal vs.\ Arrhythmia).}
+\label{fig:ecg_qrs}
+\end{figure}
+
+\subsection{ECG Rhythm Classification}
+A logistic regression classifier using the four ECG features achieved 56.6\% accuracy and 0.602 AUC-ROC on a stratified test set (Fig.~\ref{fig:ecg_roc}). Performance is modest, reflecting overlapping feature distributions between rhythm classes in short windows---a known challenge in arrhythmia detection \cite{moody2001impact}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/fig22_ecg_roc.pdf}
+\caption{ROC curve for ECG rhythm classifier (AUC = 0.602).}
+\label{fig:ecg_roc}
+\end{figure}
+
+\subsection{Multimodal Integration: Stroke + ECG Proxies}
+To link electrophysiological and neurological risk, we merged ECG proxy features (\texttt{heart\_rate\_bpm}, \texttt{rr\_interval\_ms}, \texttt{qrs\_duration\_ms}, \texttt{hrv\_sdnn\_ms}, \texttt{ecg\_rhythm\_risk}) into the stroke dataset. The ECG rhythm risk score (0--3) was derived from cardiovascular profile (heart rate, RR interval, QRS width, heart disease). Stratified analysis (Fig.~\ref{fig:stroke_ecg}) showed monotonically increasing stroke rates: 3.2\% (score 0), 9.9\% (score 1), 13.9\% (score 2), and 19.2\% (score 3), demonstrating clinically coherent multimodal stratification.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig23_stroke_ecg_risk.pdf}
+\caption{Stroke rate (\%) stratified by ECG rhythm risk score in the merged dataset.}
+\label{fig:stroke_ecg}
+\end{figure}
+
+%==============================================================================
+\section{Discussion}
+%==============================================================================
+
+Fig.~\ref{fig:discussion_summary} synthesizes key findings. This study demonstrates that a structured, transparent workflow can yield clinically coherent results from tabular healthcare data without black-box modeling \cite{James2013,rajkomar2019ml_health}.
+
+\textbf{Clinical implications:} Age and glucose elevation are the strongest observable correlates of stroke in this cohort. Elderly patients and those with hypertension or heart disease warrant heightened surveillance. ECG analysis confirmed fundamental heart-rate dynamics (inverse R-R/HR relationship) and enabled rhythm classification from biopotential features. The ECG rhythm risk score stratifies stroke prevalence meaningfully, supporting the value of multimodal cardiovascular-neurological assessment. The stroke model's high recall (80\%) suggests screening utility, but low precision (13.8\%) would generate false alarms \cite{ott2019imbalanced}.
+
+\textbf{Limitations:} (1)~Cross-sectional design prevents temporal causal inference; (2)~single public stroke dataset limits generalizability; (3)~ECG proxy features in the stroke cohort are estimated from cardiometabolic variables rather than direct ECG recording; (4)~MIT-BIH rhythm labels derive from beat annotations in short windows; (5)~class imbalance affects both tasks; (6)~no external validation cohort \cite{chicco2020heart}.
+
+\textbf{Future work:} Deep learning on raw 12-lead ECG waveforms \cite{wagner2020ptbxl}; SMOTE resampling \cite{chawla2002smote}; real ECG-stroke linked cohorts; SHAP explainability; multi-center validation \cite{beam2018bigdata}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig18_discussion_summary.pdf}
+\caption{Summary of principal findings from exploratory and predictive analyses.}
+\label{fig:discussion_summary}
+\end{figure}
+
+%==============================================================================
+\section{Conclusion}
+%==============================================================================
+
+We presented a comprehensive clinical data analysis study spanning tabular stroke prediction and ECG biopotential analysis within an eight-step healthcare analytics framework. Descriptive, correlational, and stratified analyses revealed age-dependent stroke risk, skewed glucose distributions, and the expected inverse R-R/heart-rate relationship in ECG data ($r=-0.979$). Stroke classification achieved AUC-ROC of 0.844; ECG rhythm classification achieved 0.602 AUC-ROC. Multimodal ECG-stroke integration showed rising stroke rates with ECG rhythm risk score (3.2\% to 19.2\%). This work demonstrates that structured analytics can bridge laboratory/clinical variables and electrophysiological biopotential signals---provided findings are validated before clinical application \cite{who_stroke2023,hosmer2013applied,goldberger2000physiobank}.
+
+\section*{Acknowledgment}
+The authors acknowledge course instructors for the Clinical Data Analysis and Prediction framework that structured this implementation.
+
+\bibliographystyle{IEEEtran}
+\bibliography{Clinical_Stroke_Research_Paper}
+
+\end{document}
